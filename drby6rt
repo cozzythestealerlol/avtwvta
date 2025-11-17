@@ -1,0 +1,611 @@
+---------------------------------------------------------
+-- Multiplier Zone Finder (Styled Version) + Tween ESP + Settings + Auto-Run
+---------------------------------------------------------
+
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local PathfindingService = game:GetService("PathfindingService")
+local RunService = game:GetService("RunService")
+
+-- Character setup
+local character = player.Character or player.CharacterAdded:Wait()
+local root = character:WaitForChild("HumanoidRootPart")
+local humanoid = character:WaitForChild("Humanoid")
+
+-- Reassign character & root on respawn
+local function onCharacterAdded(char)
+	character = char
+	root = char:WaitForChild("HumanoidRootPart")
+	humanoid = char:WaitForChild("Humanoid")
+end
+player.CharacterAdded:Connect(onCharacterAdded)
+if player.Character then onCharacterAdded(player.Character) end
+
+----------------------------------------------------------------
+-- GUI SETUP
+----------------------------------------------------------------
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MultiplierZoneFinderGui"
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- Background gradient
+local bgFrame = Instance.new("Frame")
+bgFrame.Parent = gui
+bgFrame.Size = UDim2.new(1,0,1,0)
+bgFrame.BackgroundTransparency = 1
+local bgGradient = Instance.new("UIGradient", bgFrame)
+bgGradient.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255,160,130)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(100,150,255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255,220,200))
+}
+bgGradient.Rotation = 45
+
+-- Main frame
+local frame = Instance.new("Frame")
+frame.Parent = gui
+frame.Size = UDim2.new(0,420,0,500)
+frame.Position = UDim2.new(0.5,0,0.5,0)
+frame.AnchorPoint = Vector2.new(0.5,0.5)
+frame.BackgroundColor3 = Color3.fromRGB(50,50,50)
+frame.BackgroundTransparency = 0.55
+frame.Active = true
+frame.Draggable = true
+frame.BorderSizePixel = 0
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0,20)
+local gradient = Instance.new("UIGradient", frame)
+gradient.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255,180,130)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(90,140,255))
+}
+gradient.Rotation = 45
+
+-- Close button
+local closeBtn = Instance.new("TextButton")
+closeBtn.Parent = frame
+closeBtn.Text = "X"
+closeBtn.Size = UDim2.new(0,30,0,30)
+closeBtn.Position = UDim2.new(1,-40,0,10)
+closeBtn.BackgroundTransparency = 0.8
+closeBtn.TextColor3 = Color3.fromRGB(255,255,255)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 20
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(1,0)
+local tooltip = Instance.new("TextLabel")
+tooltip.Parent = closeBtn
+tooltip.Text = "Close"
+tooltip.BackgroundTransparency = 1
+tooltip.TextColor3 = Color3.fromRGB(255,255,255)
+tooltip.Font = Enum.Font.Gotham
+tooltip.TextSize = 12
+tooltip.Position = UDim2.new(-0.3,0,1,0)
+tooltip.Visible = false
+closeBtn.MouseEnter:Connect(function()
+	closeBtn.BackgroundTransparency = 0.5
+	tooltip.Visible = true
+end)
+closeBtn.MouseLeave:Connect(function()
+	closeBtn.BackgroundTransparency = 0.8
+	tooltip.Visible = false
+end)
+closeBtn.MouseButton1Click:Connect(function()
+	gui:Destroy()
+end)
+
+-- Title
+local title = Instance.new("TextLabel")
+title.Parent = frame
+title.Size = UDim2.new(1,0,0,40)
+title.Position = UDim2.new(0,0,0,10)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 24
+title.TextColor3 = Color3.fromRGB(255,255,255)
+title.Text = "Multiplier Zone Finder"
+
+----------------------------------------------------------------
+-- SCROLLING LIST
+----------------------------------------------------------------
+
+local scroll = Instance.new("ScrollingFrame")
+scroll.Parent = frame
+scroll.Size = UDim2.new(1,-20,1,-220)
+scroll.Position = UDim2.new(0,10,0,60)
+scroll.BackgroundTransparency = 1
+scroll.ScrollBarThickness = 6
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+local listLayout = Instance.new("UIListLayout")
+listLayout.Parent = scroll
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0,5)
+local uiPadding = Instance.new("UIPadding")
+uiPadding.Parent = scroll
+uiPadding.PaddingTop = UDim.new(0,5)
+uiPadding.PaddingBottom = UDim.new(0,5)
+uiPadding.PaddingLeft = UDim.new(0,5)
+uiPadding.PaddingRight = UDim.new(0,5)
+
+----------------------------------------------------------------
+-- STOP TWEEN BUTTON
+----------------------------------------------------------------
+
+local stopBtn = Instance.new("TextButton")
+stopBtn.Parent = frame
+stopBtn.Size = UDim2.new(0,150,0,40)
+stopBtn.Position = UDim2.new(0.5,0,1,-50)
+stopBtn.AnchorPoint = Vector2.new(0.5,0)
+stopBtn.BackgroundColor3 = Color3.fromRGB(200,50,50)
+stopBtn.TextColor3 = Color3.fromRGB(255,255,255)
+stopBtn.Font = Enum.Font.GothamBold
+stopBtn.TextSize = 18
+stopBtn.Text = "Stop Tweening"
+Instance.new("UICorner", stopBtn).CornerRadius = UDim.new(0,12)
+stopBtn.Visible = false
+
+----------------------------------------------------------------
+-- SETTINGS ICON BUTTON & PANEL
+----------------------------------------------------------------
+
+-- Settings icon (gear)
+local settingsBtn = Instance.new("TextButton")
+settingsBtn.Parent = frame
+settingsBtn.Size = UDim2.new(0,40,0,40)
+settingsBtn.Position = UDim2.new(0,10,1,-50)
+settingsBtn.AnchorPoint = Vector2.new(0,0)
+settingsBtn.BackgroundColor3 = Color3.fromRGB(50,150,50)
+settingsBtn.TextColor3 = Color3.fromRGB(255,255,255)
+settingsBtn.Font = Enum.Font.GothamBold
+settingsBtn.TextSize = 24
+settingsBtn.Text = "⚙"  -- gear icon
+Instance.new("UICorner", settingsBtn).CornerRadius = UDim.new(0,12)
+
+-- Settings panel
+local settingsPanel = Instance.new("Frame")
+settingsPanel.Parent = frame
+settingsPanel.Size = UDim2.new(1,0,1,0)
+settingsPanel.Position = UDim2.new(0,0,-1,0)
+settingsPanel.BackgroundColor3 = Color3.fromRGB(30,30,30)
+settingsPanel.BackgroundTransparency = 0.7
+Instance.new("UICorner", settingsPanel).CornerRadius = UDim.new(0,20)
+settingsPanel.Visible = false
+
+-- Back button
+local backBtn = Instance.new("TextButton")
+backBtn.Parent = settingsPanel
+backBtn.Size = UDim2.new(0,40,0,40)
+backBtn.Position = UDim2.new(0.5,0,1,-50)
+backBtn.AnchorPoint = Vector2.new(0.5,0)
+backBtn.BackgroundColor3 = Color3.fromRGB(50,100,200)
+backBtn.TextColor3 = Color3.fromRGB(255,255,255)
+backBtn.Font = Enum.Font.GothamBold
+backBtn.TextSize = 18
+backBtn.Text = "↑"
+Instance.new("UICorner", backBtn).CornerRadius = UDim.new(0,12)
+
+local settingsTitle = Instance.new("TextLabel")
+settingsTitle.Parent = settingsPanel
+settingsTitle.Size = UDim2.new(1,0,0,50)
+settingsTitle.Position = UDim2.new(0,0,0,20)
+settingsTitle.BackgroundTransparency = 1
+settingsTitle.Text = "Settings"
+settingsTitle.Font = Enum.Font.GothamBold
+settingsTitle.TextSize = 22
+settingsTitle.TextColor3 = Color3.fromRGB(255,255,255)
+
+-- Main GUI blur overlay
+local blurOverlay = Instance.new("Frame")
+blurOverlay.Parent = frame
+blurOverlay.Size = UDim2.new(1,0,1,0)
+blurOverlay.Position = UDim2.new(0,0,0,0)
+blurOverlay.BackgroundColor3 = Color3.fromRGB(255,255,255)
+blurOverlay.BackgroundTransparency = 0.7
+blurOverlay.Visible = false
+Instance.new("UICorner", blurOverlay).CornerRadius = UDim.new(0,20)
+
+----------------------------------------------------------------
+-- SETTINGS ELEMENTS
+----------------------------------------------------------------
+
+-- Speed Per Stud
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Parent = settingsPanel
+speedLabel.Size = UDim2.new(0.8,0,0,30)
+speedLabel.Position = UDim2.new(0.1,0,0.15,0)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = "Speed Per Stud: 24"
+speedLabel.Font = Enum.Font.GothamBold
+speedLabel.TextSize = 18
+speedLabel.TextColor3 = Color3.fromRGB(255,255,255)
+
+local speedBox = Instance.new("TextBox")
+speedBox.Parent = settingsPanel
+speedBox.Size = UDim2.new(0.6,0,0,30)
+speedBox.Position = UDim2.new(0.2,0,0.20,0)
+speedBox.Text = "24"
+speedBox.ClearTextOnFocus = false
+speedBox.Font = Enum.Font.Gotham
+speedBox.TextSize = 18
+speedBox.TextColor3 = Color3.fromRGB(0,0,0)
+speedBox.BackgroundColor3 = Color3.fromRGB(255,255,255)
+Instance.new("UICorner", speedBox).CornerRadius = UDim.new(0,8)
+
+local speedPerStud = 24
+speedBox.FocusLost:Connect(function(enterPressed)
+	local val = tonumber(speedBox.Text)
+	if val then
+		speedPerStud = math.clamp(val,1,30)
+		speedLabel.Text = "Speed Per Stud: "..speedPerStud
+		speedBox.Text = tostring(speedPerStud)
+	else
+		speedBox.Text = tostring(speedPerStud)
+	end
+end)
+
+-- Scan Specific Area
+local areaCorner1 = nil
+local areaCorner2 = nil
+local areaESP = Instance.new("Part")
+areaESP.Anchored = true
+areaESP.CanCollide = false
+areaESP.Transparency = 0.6
+areaESP.Color = Color3.fromRGB(255,255,0)
+areaESP.Size = Vector3.new(4,5,4)
+areaESP.Parent = Workspace
+local selectionBox = Instance.new("SelectionBox")
+selectionBox.Adornee = areaESP
+selectionBox.Color3 = Color3.fromRGB(255,255,0)
+selectionBox.SurfaceTransparency = 0.8
+selectionBox.LineThickness = 0.05
+selectionBox.Parent = areaESP
+areaESP.Position = Vector3.new(0,-1000,0)
+
+local corner1Btn = Instance.new("TextButton")
+corner1Btn.Parent = settingsPanel
+corner1Btn.Size = UDim2.new(0.5,0,0,30)
+corner1Btn.Position = UDim2.new(0.1,0,0.3,0)
+corner1Btn.Text = "Set Corner 1"
+corner1Btn.Font = Enum.Font.GothamBold
+corner1Btn.TextSize = 16
+corner1Btn.TextColor3 = Color3.fromRGB(255,255,255)
+corner1Btn.BackgroundColor3 = Color3.fromRGB(50,150,50)
+Instance.new("UICorner", corner1Btn).CornerRadius = UDim.new(0,8)
+
+local corner2Btn = Instance.new("TextButton")
+corner2Btn.Parent = settingsPanel
+corner2Btn.Size = UDim2.new(0.5,0,0,30)
+corner2Btn.Position = UDim2.new(0.1,0,0.38,0)
+corner2Btn.Text = "Set Corner 2"
+corner2Btn.Font = Enum.Font.GothamBold
+corner2Btn.TextSize = 16
+corner2Btn.TextColor3 = Color3.fromRGB(255,255,255)
+corner2Btn.BackgroundColor3 = Color3.fromRGB(50,150,50)
+Instance.new("UICorner", corner2Btn).CornerRadius = UDim.new(0,8)
+
+local setOfficialBtn = Instance.new("TextButton")
+setOfficialBtn.Parent = settingsPanel
+setOfficialBtn.Size = UDim2.new(0.5,0,0,30)
+setOfficialBtn.Position = UDim2.new(0.1,0,0.46,0)
+setOfficialBtn.Text = "Set Official Area"
+setOfficialBtn.Font = Enum.Font.GothamBold
+setOfficialBtn.TextSize = 16
+setOfficialBtn.TextColor3 = Color3.fromRGB(255,255,255)
+setOfficialBtn.BackgroundColor3 = Color3.fromRGB(50,150,50)
+Instance.new("UICorner", setOfficialBtn).CornerRadius = UDim.new(0,8)
+
+local resetAreaBtn = Instance.new("TextButton")
+resetAreaBtn.Parent = settingsPanel
+resetAreaBtn.Size = UDim2.new(0.5,0,0,30)
+resetAreaBtn.Position = UDim2.new(0.1,0,0.54,0)
+resetAreaBtn.Text = "Reset Area"
+resetAreaBtn.Font = Enum.Font.GothamBold
+resetAreaBtn.TextSize = 16
+resetAreaBtn.TextColor3 = Color3.fromRGB(255,255,255)
+resetAreaBtn.BackgroundColor3 = Color3.fromRGB(200,50,50)
+Instance.new("UICorner", resetAreaBtn).CornerRadius = UDim.new(0,8)
+
+-- Auto-Run
+local autoRun = false
+local autoRunLabel = Instance.new("TextLabel")
+autoRunLabel.Parent = settingsPanel
+autoRunLabel.Size = UDim2.new(0.8,0,0,30)
+autoRunLabel.Position = UDim2.new(0.1,0,0.63,0)
+autoRunLabel.BackgroundTransparency = 1
+autoRunLabel.Text = "Auto-Run: OFF"
+autoRunLabel.Font = Enum.Font.GothamBold
+autoRunLabel.TextSize = 18
+autoRunLabel.TextColor3 = Color3.fromRGB(255,255,255)
+
+local autoRunBtn = Instance.new("TextButton")
+autoRunBtn.Parent = settingsPanel
+autoRunBtn.Size = UDim2.new(0.5,0,0,30)
+autoRunBtn.Position = UDim2.new(0.1,0,0.7,0)
+autoRunBtn.Text = "Toggle Auto-Run"
+autoRunBtn.Font = Enum.Font.GothamBold
+autoRunBtn.TextSize = 16
+autoRunBtn.TextColor3 = Color3.fromRGB(255,255,255)
+autoRunBtn.BackgroundColor3 = Color3.fromRGB(50,150,50)
+Instance.new("UICorner", autoRunBtn).CornerRadius = UDim.new(0,8)
+
+autoRunBtn.MouseButton1Click:Connect(function()
+	autoRun = not autoRun
+	autoRunLabel.Text = "Auto-Run: "..(autoRun and "ON" or "OFF")
+end)
+
+----------------------------------------------------------------
+-- BUTTON FUNCTIONALITY
+----------------------------------------------------------------
+
+corner1Btn.MouseButton1Click:Connect(function()
+	areaCorner1 = root.Position
+	areaESP.Position = Vector3.new(areaCorner1.X, root.Position.Y, areaCorner1.Z)
+end)
+corner2Btn.MouseButton1Click:Connect(function()
+	areaCorner2 = root.Position
+	if areaCorner1 then
+		local center = Vector3.new(
+			(areaCorner1.X+areaCorner2.X)/2,
+			root.Position.Y,
+			(areaCorner1.Z+areaCorner2.Z)/2
+		)
+		local size = Vector3.new(
+			math.abs(areaCorner1.X-areaCorner2.X)+4,
+			10,
+			math.abs(areaCorner1.Z-areaCorner2.Z)+4
+		)
+		areaESP.Position = center
+		areaESP.Size = size
+	end
+end)
+setOfficialBtn.MouseButton1Click:Connect(function()
+	if areaCorner1 and areaCorner2 then
+		areaESP.Position = Vector3.new(0,-1000,0)
+	end
+end)
+resetAreaBtn.MouseButton1Click:Connect(function()
+	areaCorner1 = nil
+	areaCorner2 = nil
+	areaESP.Position = Vector3.new(0,-1000,0)
+end)
+
+----------------------------------------------------------------
+-- OPEN / CLOSE SETTINGS
+----------------------------------------------------------------
+
+local slidingTween
+local function openSettings()
+	blurOverlay.Visible = true
+	settingsPanel.Position = UDim2.new(0,0,-1,0)
+	settingsPanel.Visible = true
+	if slidingTween then slidingTween:Cancel() end
+	slidingTween = TweenService:Create(settingsPanel,TweenInfo.new(0.4,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Position=UDim2.new(0,0,0,0)})
+	slidingTween:Play()
+end
+local function closeSettings()
+	if slidingTween then slidingTween:Cancel() end
+	slidingTween = TweenService:Create(settingsPanel,TweenInfo.new(0.4,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Position=UDim2.new(0,0,-1,0)})
+	slidingTween:Play() -- FIXED: Was 'tranTween:Play()'
+	slidingTween.Completed:Wait()
+	settingsPanel.Visible = false
+	blurOverlay.Visible = false
+end
+settingsBtn.MouseButton1Click:Connect(openSettings)
+backBtn.MouseButton1Click:Connect(closeSettings)
+
+----------------------------------------------------------------
+-- PATHFINDING TWEENING + ESP (FIXED)
+----------------------------------------------------------------
+
+local currentTweenPath = nil
+local pathActive = false
+local espPart = Instance.new("Part")
+espPart.Anchored = true
+espPart.CanCollide = false
+espPart.Size = Vector3.new(2,5,2)
+espPart.Transparency = 0.5
+espPart.Color = Color3.fromRGB(0,255,0)
+espPart.Parent = Workspace
+local selectionBox2 = Instance.new("SelectionBox")
+selectionBox2.Adornee = espPart
+selectionBox2.Color3 = Color3.fromRGB(0,255,0)
+selectionBox2.SurfaceTransparency = 0.8
+selectionBox2.LineThickness = 0.05
+selectionBox2.Parent = espPart
+
+local function tweenToPosition(targetPos)
+	-- FIXED: Wrap tween in a new thread so it doesn't freeze the script
+	task.spawn(function()
+		if pathActive then return end -- Don't start a new tween if one is active
+
+		if currentTweenPath then
+			pcall(function() currentTweenPath:Cancel() end)
+			currentTweenPath = nil
+		end
+		
+		pathActive = true
+		stopBtn.Visible = true
+		
+		local dist = (root.Position - targetPos).Magnitude
+		local tweenTime = dist / speedPerStud
+		local tween = TweenService:Create(root, TweenInfo.new(tweenTime, Enum.EasingStyle.Linear), {CFrame = CFrame.new(targetPos + Vector3.new(0,3,0))})
+		currentTweenPath = tween
+		tween:Play()
+		
+		tween.Completed:Wait()
+		
+		-- Clean up only if this is still the active tween
+		if currentTweenPath == tween then
+			currentTweenPath = nil
+			pathActive = false
+			stopBtn.Visible = false
+		end
+	end)
+end
+
+stopBtn.MouseButton1Click:Connect(function()
+	if currentTweenPath then
+		pcall(function() currentTweenPath:Cancel() end)
+		currentTweenPath = nil
+	end
+	pathActive = false
+	stopBtn.Visible = false
+end)
+
+----------------------------------------------------------------
+-- UTILITY FUNCTIONS
+----------------------------------------------------------------
+
+local function pointInArea(pos)
+	if not (areaCorner1 and areaCorner2) then return false end
+	local minX = math.min(areaCorner1.X, areaCorner2.X)
+	local maxX = math.max(areaCorner1.X, areaCorner2.X)
+	local minZ = math.min(areaCorner1.Z, areaCorner2.Z)
+	local maxZ = math.max(areaCorner1.Z, areaCorner2.Z)
+	return pos.X >= minX and pos.X <= maxX and pos.Z >= minZ and pos.Z <= maxZ
+end
+
+local function formatCoords(pos)
+	return string.format("X: %.1f, Y: %.1f, Z: %.1f", pos.X,pos.Y,pos.Z)
+end
+
+----------------------------------------------------------------
+-- UPDATE ZONES
+----------------------------------------------------------------
+
+local function updateZones()
+	-- Clear previous buttons except the stop button
+	for _, child in ipairs(scroll:GetChildren()) do
+		if child:IsA("TextButton") and child ~= stopBtn then
+			child:Destroy()
+		end
+	end
+
+	local zones = {}
+
+	-- Find all "Multizone" objects in Workspace
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj.Name == "Multizone" then
+			local coords
+
+			if obj:IsA("Model") and obj.PrimaryPart then
+				coords = obj.PrimaryPart.Position
+			elseif obj:IsA("BasePart") then
+				coords = obj.Position
+			end
+
+			if coords then
+				local distance = (root.Position - coords).Magnitude
+				local include = false
+
+				-- FIXED: Logic was reversed. Now shows ALL if no area is set.
+				if areaCorner1 and areaCorner2 then
+					include = pointInArea(coords)
+				else
+					include = true -- Show all zones
+				end
+
+				if include then
+					-- Find multiplier text
+					local ui = obj:FindFirstChild("Multiplier UI", true)
+					local label = ui and ui:FindFirstChildWhichIsA("TextLabel", true)
+					local multiplierText = label and label.Text or "Unknown"
+
+					-- Determine color
+					local color = Color3.fromRGB(100, 100, 100)
+					if obj:IsA("BasePart") then
+						color = obj.Color
+					elseif obj:IsA("Model") and obj.PrimaryPart then
+						color = obj.PrimaryPart.Color
+					end
+
+					table.insert(zones, {
+						coords = coords,
+						mult = multiplierText,
+						dist = distance,
+						color = color
+					})
+				end
+			end
+		end
+	end
+
+	-- Sort zones by distance
+	table.sort(zones, function(a, b)
+		return a.dist < b.dist
+	end)
+
+	-- Create buttons for zones
+	for i, zone in ipairs(zones) do
+		local btn = Instance.new("TextButton")
+		btn.Parent = scroll
+		btn.Size = UDim2.new(1, -10, 0, 60)
+		btn.BackgroundTransparency = 0.3
+		btn.BackgroundColor3 = zone.color
+		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 18
+		btn.TextWrapped = true
+		btn.LayoutOrder = i
+		btn.Text = "Multiplier: " .. zone.mult .. "\nCoords: " .. formatCoords(zone.coords)
+
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 12)
+
+		local targetPos = zone.coords
+		btn.MouseButton1Click:Connect(function()
+			tweenToPosition(targetPos)
+		end)
+	end
+
+	-- FIXED: Auto-run logic now checks 'pathActive' to prevent spam
+	if autoRun and not pathActive and #zones > 0 then
+		tweenToPosition(zones[1].coords)
+	end
+end
+
+-- Continuously update zones every 2 seconds
+task.spawn(function()
+	while gui.Parent do
+		updateZones()
+		task.wait(2)
+	end
+end)
+
+-- FIXED: Attempt to remove lava parts safely
+task.spawn(function()
+	local success, err = pcall(function()
+		local decoration = workspace:WaitForChild("Decoration", 5)
+		if not decoration then print("Lava removal: Could not find 'Decoration'"); return end
+		
+		local collideable = decoration:WaitForChild("Collideable", 5)
+		if not collideable then print("Lava removal: Could not find 'Collideable'"); return end
+		
+		local lavaFolder = collideable:WaitForChild("Lava", 5)
+		if not lavaFolder then print("Lava removal: Could not find 'Lava' folder"); return end
+
+		local targets = {
+			lavaFolder:GetChildren()[5],
+			lavaFolder:GetChildren()[4],
+			lavaFolder:GetChildren()[2],
+			lavaFolder:GetChildren()[3],
+			lavaFolder:FindFirstChild("Union"),
+		}
+		
+		local destroyedCount = 0
+		for _, part in ipairs(targets) do
+			if part and part.Parent then
+				part:Destroy()
+				destroyedCount = destroyedCount + 1
+			end
+		end
+		print("Lava removal complete. Destroyed " .. destroyedCount .. " parts.")
+	end)
+	
+	if not success then
+		print("Lava removal failed: ", err)
+	end
+end)
